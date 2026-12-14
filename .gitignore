@@ -1,0 +1,30 @@
+# Python environments and caches
+.venv/
+.cache/
+.pytest_cache/
+.pytest-tmp/
+__pycache__/
+*.py[cod]
+
+# Game-derived content and local reports
+source/
+artifacts/
+*.local.json
+aes.txt
+*.usmap
+*.pak
+*.utoc
+*.ucas
+*.locres
+*.locmeta
+
+# .NET builds and IDE state
+**/bin/
+**/obj/
+.vs/
+*.user
+*.suo
+
+# OS files
+Thumbs.db
+Desktop.ini
