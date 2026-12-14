@@ -84,4 +84,6 @@ def test_cli_returns_two_for_malformed_user_input(tmp_path, capsys):
     ])
 
     assert result == 2
-    assert "limit must be zero or greater" in capsys.readouterr().err
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "limit must be zero or greater" in captured.err

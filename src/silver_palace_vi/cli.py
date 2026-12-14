@@ -7,6 +7,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import asdict
 from pathlib import Path
 
+from .inventory import run_inventory
 from .progress import write_progress
 from .review import pending_entries
 from .sync import sync_work
@@ -55,6 +56,11 @@ def build_parser() -> argparse.ArgumentParser:
     progress_parser = subparsers.add_parser("progress", help="Generate translation progress")
     progress_parser.add_argument("--work-root", type=Path, default=Path("work/text"))
     progress_parser.add_argument("--output", type=Path, default=Path("PROGRESS.md"))
+
+    inventory_parser = subparsers.add_parser("inventory", help="Inventory Unreal archives read-only")
+    inventory_parser.add_argument("--game-root", type=Path, required=True)
+    inventory_parser.add_argument("--adapter", type=Path, required=True)
+    inventory_parser.add_argument("--output", type=Path, default=Path("artifacts/inventory"))
     return parser
 
 
@@ -68,6 +74,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(report.summary(), ensure_ascii=False))
             return 0
         if arguments.command == "pending":
+            if arguments.limit is not None and arguments.limit < 0:
+                raise ValueError("Pending limit must be zero or greater")
             statuses = set(arguments.status or ["untranslated", "outdated"])
             _write_json_array(pending_entries(
                 arguments.source_root,
@@ -93,6 +101,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             summary["output"] = str(arguments.output)
             print(json.dumps(summary, ensure_ascii=False))
             return 0
+        if arguments.command == "inventory":
+            report = run_inventory(arguments.game_root, arguments.output, arguments.adapter)
+            print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+            return 0 if report.status == "PASS" else 1
     except (FileNotFoundError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
