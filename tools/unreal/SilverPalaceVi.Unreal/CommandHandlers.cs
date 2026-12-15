@@ -29,6 +29,8 @@ public static class CommandHandlers
             errors.Add($"Archive {archive.Name} could not be mounted; no key was submitted.");
         if (session.RequiredKeyCount > 0)
             errors.Add($"Encryption keys required: {session.RequiredKeyCount}; no keys were submitted.");
+        foreach (var archive in archives.Where(archive => archive is { Mounted: true, Encrypted: true }))
+            errors.Add($"Mounted archive {archive.Name} is encrypted.");
         foreach (var container in resources.Where(resource => resource.Encrypted)
                      .Select(resource => resource.Container).Distinct(StringComparer.Ordinal))
             errors.Add($"Encrypted resources remain in {container}.");
@@ -65,9 +67,19 @@ public static class CommandHandlers
     public static void WriteInventory(InventoryReport report, string output)
     {
         var fullPath = Path.GetFullPath(output);
-        if (Path.GetDirectoryName(fullPath) is { } parent)
-            Directory.CreateDirectory(parent);
+        var parent = Path.GetDirectoryName(fullPath) ?? Directory.GetCurrentDirectory();
+        Directory.CreateDirectory(parent);
         var json = JsonSerializer.Serialize(report, JsonOptions) + "\n";
-        File.WriteAllText(fullPath, json, new UTF8Encoding(false));
+        var temporary = Path.Combine(parent, $".{Path.GetFileName(fullPath)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            File.WriteAllText(temporary, json, new UTF8Encoding(false));
+            // Rename over the directory entry instead of following an existing output link.
+            File.Move(temporary, fullPath, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
     }
 }

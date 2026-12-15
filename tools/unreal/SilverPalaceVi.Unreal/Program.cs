@@ -22,10 +22,14 @@ public static class Program
             output = Path.GetFullPath(args[4]);
             if (!Directory.Exists(gameRoot))
                 throw new DirectoryNotFoundException("Game root does not exist.");
+            if (IsLink(output))
+                throw new ArgumentException("Output must not be a link.");
+            gameRoot = ResolveExistingLinks(gameRoot);
+            output = ResolveExistingLinks(output);
             if (IsInside(gameRoot, output))
                 throw new ArgumentException("Output must be outside the game root.");
         }
-        catch (Exception error) when (error is ArgumentException or DirectoryNotFoundException or NotSupportedException or PathTooLongException)
+        catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
         {
             Console.Error.WriteLine($"error: {error.Message}");
             return 2;
@@ -52,6 +56,44 @@ public static class Program
             Console.Error.WriteLine($"error: {error.Message}");
             return 1;
         }
+    }
+
+    private static bool IsLink(string path)
+    {
+        try
+        {
+            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    private static string ResolveExistingLinks(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+        var root = Path.GetPathRoot(fullPath) ?? string.Empty;
+        var resolved = root;
+        foreach (var segment in fullPath[root.Length..].Split(
+                     [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+                     StringSplitOptions.RemoveEmptyEntries))
+        {
+            resolved = Path.Combine(resolved, segment);
+            if (Directory.Exists(resolved))
+            {
+                var directory = new DirectoryInfo(resolved);
+                if (directory.LinkTarget is not null)
+                    resolved = directory.ResolveLinkTarget(true)?.FullName ?? resolved;
+            }
+            else if (File.Exists(resolved))
+            {
+                var file = new FileInfo(resolved);
+                if (file.LinkTarget is not null)
+                    resolved = file.ResolveLinkTarget(true)?.FullName ?? resolved;
+            }
+        }
+        return resolved;
     }
 
     private static bool IsInside(string gameRoot, string output)

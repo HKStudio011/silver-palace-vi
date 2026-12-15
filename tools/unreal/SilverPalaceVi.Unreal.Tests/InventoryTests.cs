@@ -41,6 +41,19 @@ public sealed class InventoryTests
     }
 
     [Fact]
+    public void Inventory_DoesNotPassForMountedEncryptedArchive()
+    {
+        using var session = new FakeArchiveSession(
+            [new ArchiveDescriptor("mounted-encrypted.pak", Mounted: true, Encrypted: true)],
+            []);
+
+        var report = CommandHandlers.BuildInventory(session);
+
+        Assert.Equal("PARTIAL", report.Status);
+        Assert.Contains(report.Errors, error => error.Contains("mounted-encrypted.pak", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Inventory_ReportsPassWhenEveryArchiveIsReadable()
     {
         using var session = new FakeArchiveSession(
@@ -79,6 +92,58 @@ public sealed class InventoryTests
         Assert.Equal(256, report.Resources[1].Size);
         Assert.True(report.Resources[1].Encrypted);
         Assert.Equal("Oodle", report.Resources[1].Compression);
+    }
+
+    [Fact]
+    public void Program_RejectsOutputParentLinkIntoGame()
+    {
+        var root = Path.Combine(AppContext.BaseDirectory, "inventory-test", Guid.NewGuid().ToString("N"));
+        var game = Path.Combine(root, "game");
+        var alias = Path.Combine(root, "alias");
+        var target = Path.Combine(game, "report.json");
+        Directory.CreateDirectory(game);
+        File.WriteAllText(target, "synthetic sentinel");
+
+        try
+        {
+            Directory.CreateSymbolicLink(alias, game);
+
+            var exit = Program.Main(["inventory", "--game-root", game, "--output", Path.Combine(alias, "report.json")]);
+
+            Assert.Equal(2, exit);
+            Assert.Equal("synthetic sentinel", File.ReadAllText(target));
+        }
+        finally
+        {
+            if (Directory.Exists(alias)) Directory.Delete(alias);
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Program_RejectsExistingOutputFileLinkIntoGame()
+    {
+        var root = Path.Combine(AppContext.BaseDirectory, "inventory-test", Guid.NewGuid().ToString("N"));
+        var game = Path.Combine(root, "game");
+        var output = Path.Combine(root, "report.json");
+        var target = Path.Combine(game, "target.json");
+        Directory.CreateDirectory(game);
+        File.WriteAllText(target, "synthetic sentinel");
+
+        try
+        {
+            File.CreateSymbolicLink(output, target);
+
+            var exit = Program.Main(["inventory", "--game-root", game, "--output", output]);
+
+            Assert.Equal(2, exit);
+            Assert.Equal("synthetic sentinel", File.ReadAllText(target));
+        }
+        finally
+        {
+            if (File.Exists(output)) File.Delete(output);
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
     }
 
     [Fact]

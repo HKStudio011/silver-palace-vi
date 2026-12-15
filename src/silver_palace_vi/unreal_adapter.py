@@ -42,7 +42,7 @@ def invoke_inventory(
     report_path: Path,
     run_directory: Path,
     timeout: float = 60,
-) -> None:
+) -> int:
     adapter = resolve_adapter(adapter_exe)
     run_directory.mkdir(parents=True, exist_ok=True)
     command = [
@@ -74,5 +74,4 @@ def invoke_inventory(
         raise AdapterError(f"Adapter could not be started: {error}") from None
 
     _write_logs(output_root, completed.stdout, completed.stderr)
-    if completed.returncode != 0:
-        raise AdapterError(f"Adapter exit {completed.returncode}")
+    return completed.returncode

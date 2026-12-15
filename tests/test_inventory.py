@@ -103,6 +103,29 @@ def test_inventory_streams_package_hashes_and_compares_archive_names(tmp_path, m
     assert result.data["packages"][2]["archive"] == "sample.pak"
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("errors", ["synthetic inventory error"]), ("required_key_count", 1)],
+)
+def test_inventory_rejects_semantically_inconsistent_pass(
+    tmp_path, monkeypatch, field, value
+):
+    game_root = tmp_path / "game"
+    output_root = tmp_path / "artifacts"
+    adapter = tmp_path / "adapter.exe"
+    game_root.mkdir()
+    (game_root / "sample.pak").write_bytes(b"synthetic pak")
+    adapter.write_bytes(b"synthetic adapter")
+    report = adapter_report([{"name": "sample.pak", "mounted": True, "encrypted": False}])
+    report[field] = value
+    monkeypatch.setattr(subprocess, "run", fake_success(report))
+
+    result = run_inventory(game_root, output_root, adapter)
+
+    assert result.status == "BLOCKED"
+    assert any("PASS" in error for error in result.data["errors"])
+
+
 def test_inventory_blocks_package_archive_identity_mismatch(tmp_path, monkeypatch):
     game_root = tmp_path / "game"
     output_root = tmp_path / "artifacts"
@@ -119,6 +142,92 @@ def test_inventory_blocks_package_archive_identity_mismatch(tmp_path, monkeypatc
     assert result.status == "BLOCKED"
     assert any("actual.pak" in error for error in result.data["errors"])
     assert any("different.pak" in error for error in result.data["errors"])
+
+
+def test_inventory_enumeration_failure_returns_blocked_before_adapter(tmp_path, monkeypatch):
+    game_root = tmp_path / "game"
+    output_root = tmp_path / "artifacts"
+    adapter = tmp_path / "adapter.exe"
+    game_root.mkdir()
+    adapter.write_bytes(b"synthetic adapter")
+    launches = []
+
+    def denied_walk(root, onerror=None, **kwargs):
+        if onerror is not None:
+            onerror(PermissionError("synthetic enumeration denied"))
+        return iter(())
+
+    def fake_run(command, **kwargs):
+        launches.append(command)
+        return fake_success(adapter_report([]))(command, **kwargs)
+
+    monkeypatch.setattr("silver_palace_vi.inventory.os.walk", denied_walk)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    result = run_inventory(game_root, output_root, adapter)
+
+    assert result.status == "BLOCKED"
+    assert launches == []
+    assert any("enumeration denied" in error for error in result.data["errors"])
+    assert json.loads((output_root / "report.json").read_text(encoding="utf-8"))["status"] == "BLOCKED"
+
+
+def test_inventory_package_read_failure_returns_blocked_before_adapter(tmp_path, monkeypatch):
+    game_root = tmp_path / "game"
+    output_root = tmp_path / "artifacts"
+    adapter = tmp_path / "adapter.exe"
+    game_root.mkdir()
+    package = game_root / "sample.pak"
+    package.write_bytes(b"synthetic pak")
+    adapter.write_bytes(b"synthetic adapter")
+    original_open = Path.open
+
+    def denied_open(self, *args, **kwargs):
+        if self == package:
+            raise PermissionError("synthetic package read denied")
+        return original_open(self, *args, **kwargs)
+
+    def unexpected_launch(*args, **kwargs):
+        raise AssertionError("adapter launched after a package read failure")
+
+    monkeypatch.setattr(Path, "open", denied_open)
+    monkeypatch.setattr(subprocess, "run", unexpected_launch)
+
+    result = run_inventory(game_root, output_root, adapter)
+
+    assert result.status == "BLOCKED"
+    assert any("package read denied" in error for error in result.data["errors"])
+
+
+def test_inventory_final_snapshot_failure_blocks_without_losing_report(tmp_path, monkeypatch):
+    game_root = tmp_path / "game"
+    output_root = tmp_path / "artifacts"
+    adapter = tmp_path / "adapter.exe"
+    game_root.mkdir()
+    (game_root / "sample.pak").write_bytes(b"synthetic pak")
+    adapter.write_bytes(b"synthetic adapter")
+    report = adapter_report([{"name": "sample.pak", "mounted": True, "encrypted": False}])
+    original_stat = Path.stat
+    deny_snapshot = False
+
+    def denied_stat(self, *args, **kwargs):
+        if deny_snapshot and self.is_relative_to(game_root):
+            raise PermissionError("synthetic final snapshot denied")
+        return original_stat(self, *args, **kwargs)
+
+    def deny_final_snapshot():
+        nonlocal deny_snapshot
+        deny_snapshot = True
+
+    monkeypatch.setattr(Path, "stat", denied_stat)
+    monkeypatch.setattr(subprocess, "run", fake_success(report, on_run=deny_final_snapshot))
+
+    result = run_inventory(game_root, output_root, adapter)
+
+    assert result.status == "BLOCKED"
+    assert result.data["archives"] == report["archives"]
+    assert any("final snapshot denied" in error for error in result.data["errors"])
+    assert any("changes are unknown" in limit for limit in result.data["coverage_limits"])
 
 
 def test_inventory_reports_created_changed_and_deleted_game_files(tmp_path, monkeypatch):

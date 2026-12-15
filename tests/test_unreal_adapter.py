@@ -63,6 +63,44 @@ def test_adapter_uses_argument_array_artifact_cwd_and_utf8_logs(tmp_path, monkey
     assert (output_root / "adapter.stderr.log").read_text(encoding="utf-8") == "adapter err"
 
 
+def test_valid_partial_report_preserves_payload_after_exit_one(tmp_path, monkeypatch):
+    game_root = tmp_path / "game"
+    output_root = tmp_path / "artifacts"
+    adapter = tmp_path / "adapter.exe"
+    game_root.mkdir()
+    (game_root / "sample.pak").write_bytes(b"synthetic pak")
+    (game_root / "locked.utoc").write_bytes(b"synthetic utoc")
+    adapter.write_bytes(b"synthetic adapter")
+    report = adapter_report([
+        {"name": "sample.pak", "mounted": True, "encrypted": False},
+        {"name": "locked.utoc", "mounted": False, "encrypted": True},
+    ], status="PARTIAL")
+    report["resources"] = [{
+        "path": "Game/Localization/en/Game.locres",
+        "container": "sample.pak",
+        "size": 42,
+        "encrypted": False,
+        "compression": "None",
+    }]
+    report["errors"] = ["Archive locked.utoc could not be mounted; no key was submitted."]
+    report["required_key_count"] = 1
+
+    def fake_run(command, **kwargs):
+        write_adapter_report(command, report)
+        return subprocess.CompletedProcess(command, 1, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    result = run_inventory(game_root, output_root, adapter)
+
+    assert result.status == "BLOCKED"
+    assert result.data["archives"] == report["archives"]
+    assert result.data["resources"] == report["resources"]
+    assert result.data["required_key_count"] == 1
+    assert report["errors"][0] in result.data["errors"]
+    assert "Adapter exit 1" in result.data["errors"]
+
+
 def test_fake_adapter_nonzero_exit_becomes_blocked_and_bounds_logs(tmp_path, monkeypatch):
     game_root = tmp_path / "game"
     output_root = tmp_path / "artifacts"

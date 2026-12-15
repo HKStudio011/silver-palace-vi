@@ -24,8 +24,12 @@ class InventoryReport:
         return self.data
 
 
+def _raise_walk_error(error: OSError) -> None:
+    raise error
+
+
 def _files(game_root: Path):
-    for directory, names, files in os.walk(game_root):
+    for directory, names, files in os.walk(game_root, onerror=_raise_walk_error):
         names.sort()
         for name in sorted(files):
             yield Path(directory, name)
@@ -107,6 +111,8 @@ def _load_report(report_path: Path) -> dict[str, Any]:
             or data["required_key_count"] < 0
         ):
             raise ValueError("invalid inventory schema")
+        if data["status"] == "PASS" and (data["errors"] or data["required_key_count"]):
+            raise ValueError("inconsistent PASS report with errors or required keys")
         return data
     except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as error:
         raise AdapterError(f"Adapter returned malformed report JSON: {error}") from None
@@ -154,17 +160,38 @@ def run_inventory(game_root: Path, output_root: Path, adapter_exe: Path) -> Inve
     output_root.mkdir(parents=True, exist_ok=True)
     report_path = output_root / "report.json"
 
-    packages = _hash_packages(game_root)
-    before = _snapshot(game_root)
+    try:
+        packages = _hash_packages(game_root)
+        before = _snapshot(game_root)
+    except OSError as error:
+        data = _blocked_report(f"Game tree scan failed: {error}")
+        atomic_write(
+            report_path,
+            (json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8"),
+        )
+        return InventoryReport(data=data, report_path=report_path)
+
     report_path.unlink(missing_ok=True)
     adapter_succeeded = False
+    exit_code = 0
     try:
-        invoke_inventory(adapter_exe, game_root, report_path, output_root / "run")
+        exit_code = invoke_inventory(adapter_exe, game_root, report_path, output_root / "run")
         data = _load_report(report_path)
         adapter_succeeded = True
+        if exit_code != 0:
+            data["status"] = "BLOCKED"
+            data["errors"].append(f"Adapter exit {exit_code}")
     except AdapterError as error:
         data = _blocked_report(str(error))
-    after = _snapshot(game_root)
+        if exit_code != 0:
+            data["errors"].append(f"Adapter exit {exit_code}")
+    try:
+        after = _snapshot(game_root)
+    except OSError as error:
+        after = None
+        data["status"] = "BLOCKED"
+        data["errors"].append(f"Game tree scan failed: {error}")
+        data["coverage_limits"].append("Final game tree snapshot failed; changes are unknown.")
 
     data["packages"] = packages
     if adapter_succeeded:
@@ -173,7 +200,7 @@ def run_inventory(game_root: Path, output_root: Path, adapter_exe: Path) -> Inve
             data["errors"].extend(identity_errors)
             data["status"] = "BLOCKED"
 
-    changes = _changes(before, after)
+    changes = _changes(before, after) if after is not None else []
     data["game_tree_changes"] = changes
     if changes:
         data["status"] = "BLOCKED"
