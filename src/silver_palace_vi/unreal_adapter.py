@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
+from collections.abc import Sequence
 
 
 MAX_LOG_CHARS = 65_536
@@ -36,23 +37,15 @@ def _write_logs(output_root: Path, stdout: str | bytes | None, stderr: str | byt
     )
 
 
-def invoke_inventory(
+def _invoke_adapter(
     adapter_exe: Path,
-    game_root: Path,
-    report_path: Path,
+    arguments: Sequence[str],
     run_directory: Path,
-    timeout: float = 60,
+    timeout: float,
 ) -> int:
     adapter = resolve_adapter(adapter_exe)
     run_directory.mkdir(parents=True, exist_ok=True)
-    command = [
-        str(adapter),
-        "inventory",
-        "--game-root",
-        str(game_root),
-        "--output",
-        str(report_path),
-    ]
+    command = [str(adapter), *arguments]
     output_root = run_directory.parent
     try:
         completed = subprocess.run(
@@ -75,3 +68,45 @@ def invoke_inventory(
 
     _write_logs(output_root, completed.stdout, completed.stderr)
     return completed.returncode
+
+
+def invoke_inventory(
+    adapter_exe: Path,
+    game_root: Path,
+    report_path: Path,
+    run_directory: Path,
+    timeout: float = 60,
+) -> int:
+    return _invoke_adapter(
+        adapter_exe,
+        [
+            "inventory",
+            "--game-root", str(game_root),
+            "--output", str(report_path),
+        ],
+        run_directory,
+        timeout,
+    )
+
+
+def invoke_extract_locres(
+    adapter_exe: Path,
+    game_root: Path,
+    inventory_path: Path,
+    output_root: Path,
+    report_path: Path,
+    run_directory: Path,
+    timeout: float = 60,
+) -> int:
+    return _invoke_adapter(
+        adapter_exe,
+        [
+            "extract-locres",
+            "--game-root", str(game_root),
+            "--inventory", str(inventory_path),
+            "--output", str(output_root),
+            "--report", str(report_path),
+        ],
+        run_directory,
+        timeout,
+    )

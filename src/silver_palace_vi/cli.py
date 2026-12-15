@@ -7,6 +7,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import asdict
 from pathlib import Path
 
+from .extract import run_extraction
 from .inventory import run_inventory
 from .progress import write_progress
 from .review import pending_entries
@@ -61,6 +62,11 @@ def build_parser() -> argparse.ArgumentParser:
     inventory_parser.add_argument("--game-root", type=Path, required=True)
     inventory_parser.add_argument("--adapter", type=Path, required=True)
     inventory_parser.add_argument("--output", type=Path, default=Path("artifacts/inventory"))
+
+    extract_parser = subparsers.add_parser("extract", help="Extract supported Unreal locres read-only")
+    extract_parser.add_argument("--game-root", type=Path, required=True)
+    extract_parser.add_argument("--inventory", type=Path, required=True)
+    extract_parser.add_argument("--adapter", type=Path, required=True)
     return parser
 
 
@@ -103,6 +109,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if arguments.command == "inventory":
             report = run_inventory(arguments.game_root, arguments.output, arguments.adapter)
+            print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+            return 0 if report.status == "PASS" else 1
+        if arguments.command == "extract":
+            report = run_extraction(
+                arguments.game_root,
+                arguments.inventory,
+                Path("source"),
+                Path("artifacts/extraction"),
+                arguments.adapter,
+            )
             print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
             return 0 if report.status == "PASS" else 1
     except (FileNotFoundError, ValueError) as error:

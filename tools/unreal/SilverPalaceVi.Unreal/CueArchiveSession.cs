@@ -1,6 +1,7 @@
 namespace SilverPalaceVi.Unreal;
 
 using CUE4Parse.FileProvider;
+using CUE4Parse.UE4.Localization;
 using CUE4Parse.UE4.Versions;
 using CUE4Parse.UE4.VirtualFileSystem;
 
@@ -41,6 +42,24 @@ public sealed class CueArchiveSession : IArchiveSession
     public IReadOnlyList<ArchiveDescriptor> Archives { get; }
     public IReadOnlyList<ResourceDescriptor> Resources { get; }
     public int RequiredKeyCount { get; }
+
+    public IEnumerable<LocresEntry> ReadLocres(ResourceDescriptor resource)
+    {
+        var archive = _provider.MountedVfs.SingleOrDefault(
+            candidate => candidate.Name.Equals(resource.Container, StringComparison.Ordinal));
+        if (archive is null)
+            throw new FileNotFoundException($"Mounted archive not found: {resource.Container}");
+        if (!archive.Files.TryGetValue(resource.Path, out var file))
+            throw new FileNotFoundException($"Resource not found in {resource.Container}: {resource.Path}");
+        using var reader = file.CreateReader();
+        var locres = new FTextLocalizationResource(reader);
+        foreach (var namespaceEntries in locres.Entries)
+            foreach (var entry in namespaceEntries.Value)
+                yield return new LocresEntry(
+                    namespaceEntries.Key.Str,
+                    entry.Key.Str,
+                    entry.Value.LocalizedString);
+    }
 
     public void Dispose() => _provider.Dispose();
 }
