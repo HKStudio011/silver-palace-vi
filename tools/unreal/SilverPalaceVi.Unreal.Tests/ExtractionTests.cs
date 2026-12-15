@@ -248,6 +248,35 @@ public sealed class ExtractionTests
     }
 
     [Fact]
+    public void Extract_ReportsPartialForMixedReadableAndMountedEncryptedArchives()
+    {
+        var readable = Resource("readable.pak");
+        using var session = new FakeArchiveSession(
+            [
+                new ArchiveDescriptor("readable.pak", true, false),
+                new ArchiveDescriptor("mounted-encrypted.pak", true, true),
+            ],
+            [readable],
+            readLocres: _ => [new LocresEntry("ui", "key", "Synthetic text")]);
+        var output = TestDirectory();
+
+        try
+        {
+            var report = CommandHandlers.ExtractLocres(session, output);
+
+            Assert.Equal("PARTIAL", report.Status);
+            Assert.Equal(1, report.ParsedResources);
+            Assert.Equal(1, report.EntryCount);
+            Assert.Contains(report.Errors, error => error.Contains("mounted-encrypted.pak", StringComparison.Ordinal));
+            Assert.True(File.Exists(Path.Combine(output, "readable.pak", ResourcePath + ".json")));
+        }
+        finally
+        {
+            if (Directory.Exists(output)) Directory.Delete(output, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Extract_RemovesStaleResourcesBeforeSync()
     {
         var first = Resource("sample.pak", "SilverPalace/Content/Localization/Game/en/A.locres");

@@ -77,6 +77,8 @@ public static class CommandHandlers
             errors.Add($"Encryption keys required: {session.RequiredKeyCount}; no keys were submitted.");
         foreach (var archive in session.Archives.Where(archive => !archive.Mounted))
             errors.Add($"Archive {archive.Name} could not be mounted; no key was submitted.");
+        foreach (var archive in session.Archives.Where(archive => archive is { Mounted: true, Encrypted: true }))
+            errors.Add($"Mounted archive {archive.Name} is encrypted.");
 
         RemovePriorDecodedOutputs(output, errors);
         var reservedOutputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

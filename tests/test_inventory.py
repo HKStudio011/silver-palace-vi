@@ -10,6 +10,11 @@ from silver_palace_vi.cli import main
 from silver_palace_vi.inventory import InventoryReport, run_inventory
 
 
+@pytest.fixture(autouse=True)
+def use_synthetic_workspace(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+
 def adapter_report(archives: list[dict]) -> dict:
     return {
         "schema_version": 1,
@@ -52,6 +57,21 @@ def test_inventory_rejects_output_inside_game(tmp_path, monkeypatch):
         run_inventory(game_root, game_root / "artifacts", adapter)
 
 
+def test_inventory_rejects_output_outside_workspace_artifacts(tmp_path, monkeypatch):
+    game_root = tmp_path / "game"
+    game_root.mkdir()
+    adapter = tmp_path / "adapter.exe"
+    adapter.write_bytes(b"synthetic adapter")
+
+    def unexpected_launch(*args, **kwargs):
+        raise AssertionError("adapter launched for an output outside workspace artifacts")
+
+    monkeypatch.setattr(subprocess, "run", unexpected_launch)
+
+    with pytest.raises(ValueError, match="workspace artifacts root"):
+        run_inventory(game_root, tmp_path / "outside", adapter)
+
+
 def test_inventory_rejects_missing_game_root_and_adapter_before_launch(tmp_path, monkeypatch):
     adapter = tmp_path / "missing-adapter.exe"
     game_root = tmp_path / "game"
@@ -63,9 +83,9 @@ def test_inventory_rejects_missing_game_root_and_adapter_before_launch(tmp_path,
     monkeypatch.setattr(subprocess, "run", unexpected_launch)
 
     with pytest.raises(FileNotFoundError, match="Game root"):
-        run_inventory(tmp_path / "missing-game", tmp_path / "out", adapter)
+        run_inventory(tmp_path / "missing-game", tmp_path / "artifacts" / "out", adapter)
     with pytest.raises(FileNotFoundError, match="Adapter"):
-        run_inventory(game_root, tmp_path / "out", adapter)
+        run_inventory(game_root, tmp_path / "artifacts" / "out", adapter)
 
 
 def test_inventory_streams_package_hashes_and_compares_archive_names(tmp_path, monkeypatch):
@@ -142,6 +162,51 @@ def test_inventory_blocks_package_archive_identity_mismatch(tmp_path, monkeypatc
     assert result.status == "BLOCKED"
     assert any("actual.pak" in error for error in result.data["errors"])
     assert any("different.pak" in error for error in result.data["errors"])
+
+
+@pytest.mark.parametrize(
+    ("archive_names", "expected_error"),
+    [(["foo.pak"], "multiplicity"), (["foo.pak", "FOO.PAK"], "ambiguous")],
+)
+def test_inventory_blocks_duplicate_package_basename_groups(
+    tmp_path, monkeypatch, archive_names, expected_error
+):
+    game_root = tmp_path / "game"
+    output_root = tmp_path / "artifacts"
+    adapter = tmp_path / "adapter.exe"
+    for relative in ("a/foo.pak", "b/foo.pak"):
+        path = game_root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(relative.encode())
+    adapter.write_bytes(b"synthetic adapter")
+    monkeypatch.setattr(subprocess, "run", fake_success(adapter_report([
+        {"name": name, "mounted": True, "encrypted": False} for name in archive_names
+    ])))
+
+    result = run_inventory(game_root, output_root, adapter)
+
+    assert result.status == "BLOCKED"
+    assert all(package["archive"] is None for package in result.data["packages"])
+    assert any(expected_error in error for error in result.data["errors"])
+
+
+def test_inventory_blocks_duplicate_archive_multiplicity(tmp_path, monkeypatch):
+    game_root = tmp_path / "game"
+    output_root = tmp_path / "artifacts"
+    adapter = tmp_path / "adapter.exe"
+    game_root.mkdir()
+    (game_root / "foo.pak").write_bytes(b"synthetic pak")
+    adapter.write_bytes(b"synthetic adapter")
+    monkeypatch.setattr(subprocess, "run", fake_success(adapter_report([
+        {"name": "foo.pak", "mounted": True, "encrypted": False},
+        {"name": "FOO.PAK", "mounted": True, "encrypted": False},
+    ])))
+
+    result = run_inventory(game_root, output_root, adapter)
+
+    assert result.status == "BLOCKED"
+    assert result.data["packages"][0]["archive"] is None
+    assert any("multiplicity" in error for error in result.data["errors"])
 
 
 def test_inventory_enumeration_failure_returns_blocked_before_adapter(tmp_path, monkeypatch):

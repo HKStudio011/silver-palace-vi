@@ -7,6 +7,11 @@ import pytest
 from silver_palace_vi.inventory import run_inventory
 
 
+@pytest.fixture(autouse=True)
+def use_synthetic_workspace(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+
 def adapter_report(archives: list[dict] | None = None, status: str = "PASS") -> dict:
     return {
         "schema_version": 1,
@@ -93,12 +98,61 @@ def test_valid_partial_report_preserves_payload_after_exit_one(tmp_path, monkeyp
 
     result = run_inventory(game_root, output_root, adapter)
 
-    assert result.status == "BLOCKED"
+    assert result.status == "PARTIAL"
     assert result.data["archives"] == report["archives"]
     assert result.data["resources"] == report["resources"]
     assert result.data["required_key_count"] == 1
     assert report["errors"][0] in result.data["errors"]
-    assert "Adapter exit 1" in result.data["errors"]
+    assert "Adapter exit 1" not in result.data["errors"]
+
+
+def test_valid_blocked_report_preserves_payload_after_exit_one(tmp_path, monkeypatch):
+    game_root = tmp_path / "game"
+    output_root = tmp_path / "artifacts"
+    adapter = tmp_path / "adapter.exe"
+    game_root.mkdir()
+    (game_root / "sample.pak").write_bytes(b"synthetic pak")
+    adapter.write_bytes(b"synthetic adapter")
+    report = adapter_report(status="BLOCKED")
+    report["errors"] = ["Synthetic inventory blocker"]
+
+    def fake_run(command, **kwargs):
+        write_adapter_report(command, report)
+        return subprocess.CompletedProcess(command, 1, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    result = run_inventory(game_root, output_root, adapter)
+
+    assert result.status == "BLOCKED"
+    assert result.data["archives"] == report["archives"]
+    assert result.data["errors"] == ["Synthetic inventory blocker"]
+
+
+@pytest.mark.parametrize(
+    ("status", "exit_code"), [("PASS", 1), ("PARTIAL", 0), ("BLOCKED", 0)]
+)
+def test_inventory_blocks_inconsistent_exit_and_report(
+    tmp_path, monkeypatch, status, exit_code
+):
+    game_root = tmp_path / "game"
+    output_root = tmp_path / "artifacts"
+    adapter = tmp_path / "adapter.exe"
+    game_root.mkdir()
+    (game_root / "sample.pak").write_bytes(b"synthetic pak")
+    adapter.write_bytes(b"synthetic adapter")
+    report = adapter_report(status=status)
+
+    def fake_run(command, **kwargs):
+        write_adapter_report(command, report)
+        return subprocess.CompletedProcess(command, exit_code, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    result = run_inventory(game_root, output_root, adapter)
+
+    assert result.status == "BLOCKED"
+    assert any("inconsistent" in error for error in result.data["errors"])
 
 
 def test_fake_adapter_nonzero_exit_becomes_blocked_and_bounds_logs(tmp_path, monkeypatch):

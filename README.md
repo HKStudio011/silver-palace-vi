@@ -42,7 +42,7 @@ Sau khi stage, inventory/extract/sync/pending/validate/progress phải chạy of
 uv run silver-palace-vi inventory --game-root "E:\Games\SilverPalaceLauncherGlobal\Silver Palace" --adapter "tools\unreal\SilverPalaceVi.Unreal\bin\Release\net10.0\SilverPalaceVi.Unreal.exe" --output "artifacts\inventory"
 ```
 
-Report và log nằm trong `artifacts/inventory/`, ngoài game root. Exit code 0 chỉ dành cho `PASS`; `PARTIAL` và `BLOCKED` trả exit code 1. Không tự chạy lại bằng AES key, profile khác hoặc runtime injection khi bị chặn. Kết quả thật đầu tiên và giới hạn của nó nằm ở [biên bản inventory](docs/research/2026-12-15-initial-inventory.md).
+Report và log bắt buộc nằm trong `artifacts/` của workspace hiện tại (ví dụ `artifacts/inventory/`), đồng thời nằm ngoài game root; output root khác bị từ chối trước khi adapter chạy. Exit code 0 chỉ dành cho `PASS`; `PARTIAL` và `BLOCKED` trả exit code 1. Không tự chạy lại bằng AES key, profile khác hoặc runtime injection khi bị chặn. Kết quả thật đầu tiên và giới hạn của nó nằm ở [biên bản inventory](docs/research/2026-12-15-initial-inventory.md).
 
 ## Extract và quản lý bản dịch
 

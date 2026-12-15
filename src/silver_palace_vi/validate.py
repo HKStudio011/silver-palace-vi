@@ -78,6 +78,13 @@ def _validate_entries(
                     entry_id,
                 ))
             continue
+        if status == "orphaned":
+            issues.append(Issue(
+                "unexpected-orphan",
+                "Entry is orphaned but its source exists",
+                display_path,
+                entry_id,
+            ))
         if entry["location"] != source.location:
             issues.append(Issue(
                 "location-mismatch",

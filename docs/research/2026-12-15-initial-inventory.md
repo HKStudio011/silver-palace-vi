@@ -49,9 +49,10 @@ Exit code: **1**. Report ghi lỗi `Adapter timed out after 60 seconds`; hai ada
 | Package khớp archive identity | 0 | Adapter chưa trả archive identity để đối chiếu |
 | Archive descriptors trả về | 0 | Không được diễn giải là không có archive trên đĩa |
 | Resource descriptors trả về | 0 | Không được diễn giải là không có `.locres` |
-| Decoded/extracted entries | 0 | Extraction không được chạy; tổng entry trong archive vẫn chưa biết |
 | `required_key_count` | 0 | Không chứng minh package không mã hóa vì inventory chưa hoàn tất |
 | `game_tree_changes` | 0 | Không thấy thay đổi metadata giữa hai snapshot |
+
+Kết quả dẫn xuất của task, không phải trường trong inventory report: **decoded/extracted entries = 0**, vì extraction không được chạy; tổng entry trong archive vẫn chưa biết.
 
 `coverage_limits` nguyên trạng ý nghĩa: inventory không hoàn tất nên coverage chưa biết.
 

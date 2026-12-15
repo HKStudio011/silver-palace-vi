@@ -87,3 +87,20 @@ def test_cli_returns_two_for_malformed_user_input(tmp_path, capsys):
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "limit must be zero or greater" in captured.err
+
+
+def test_cli_returns_two_for_output_permission_failure(tmp_path, capsys):
+    output = tmp_path / "PROGRESS.md"
+    output.mkdir()
+
+    result = main([
+        "progress",
+        "--work-root", str(tmp_path / "work"),
+        "--output", str(output),
+    ])
+
+    assert result == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("error: ")
+    assert "PROGRESS.md" in captured.err

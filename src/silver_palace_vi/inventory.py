@@ -122,26 +122,35 @@ def _compare_package_identities(
     packages: list[dict[str, Any]], archives: list[dict[str, Any]]
 ) -> list[str]:
     errors = []
-    archive_names = []
+    archives_by_name: dict[str, list[dict[str, Any]]] = {}
     for archive in archives:
         if not isinstance(archive, dict) or not isinstance(archive.get("name"), str):
             return ["Adapter returned an archive without a valid name."]
-        archive_names.append(archive["name"])
-    package_names = {Path(package["path"]).name.casefold() for package in packages}
-
+        archives_by_name.setdefault(archive["name"].casefold(), []).append(archive)
+    packages_by_name: dict[str, list[dict[str, Any]]] = {}
     for package in packages:
-        basename = Path(package["path"]).name
         if package["path"].casefold().endswith(".ucas"):
             continue
-        matches = [name for name in archive_names if name.casefold() == basename.casefold()]
-        if len(matches) == 1:
-            package["archive"] = matches[0]
-        else:
-            errors.append(f"Package {package['path']} has no unique matching archive name.")
+        basename = Path(package["path"]).name.casefold()
+        packages_by_name.setdefault(basename, []).append(package)
 
-    for name in archive_names:
-        if name.casefold() not in package_names:
-            errors.append(f"Archive {name} has no matching local package.")
+    for basename in sorted(packages_by_name.keys() | archives_by_name.keys()):
+        package_group = packages_by_name.get(basename, [])
+        archive_group = archives_by_name.get(basename, [])
+        display_name = (
+            archive_group[0]["name"] if archive_group else Path(package_group[0]["path"]).name
+        )
+        if len(package_group) != len(archive_group):
+            errors.append(
+                f"Package/archive name {display_name} has mismatched multiplicity: "
+                f"{len(package_group)} packages, {len(archive_group)} archives."
+            )
+        elif len(package_group) > 1:
+            errors.append(
+                f"Package/archive name {display_name} is ambiguous without path identity."
+            )
+        else:
+            package_group[0]["archive"] = archive_group[0]["name"]
     return errors
 
 
@@ -156,6 +165,9 @@ def run_inventory(game_root: Path, output_root: Path, adapter_exe: Path) -> Inve
     output_root = Path(output_root).expanduser().resolve()
     if output_root.is_relative_to(game_root):
         raise ValueError("Inventory output must be outside the game root")
+    workspace = Path.cwd().resolve()
+    if not output_root.is_relative_to((workspace / "artifacts").resolve()):
+        raise ValueError("Inventory output must be inside the workspace artifacts root")
     adapter_exe = resolve_adapter(Path(adapter_exe))
     output_root.mkdir(parents=True, exist_ok=True)
     report_path = output_root / "report.json"
@@ -178,9 +190,12 @@ def run_inventory(game_root: Path, output_root: Path, adapter_exe: Path) -> Inve
         exit_code = invoke_inventory(adapter_exe, game_root, report_path, output_root / "run")
         data = _load_report(report_path)
         adapter_succeeded = True
-        if exit_code != 0:
+        if exit_code not in {0, 1}:
             data["status"] = "BLOCKED"
             data["errors"].append(f"Adapter exit {exit_code}")
+        elif (exit_code == 0) != (data["status"] == "PASS"):
+            data["status"] = "BLOCKED"
+            data["errors"].append(f"Adapter exit {exit_code} is inconsistent with its report")
     except AdapterError as error:
         data = _blocked_report(str(error))
         if exit_code != 0:

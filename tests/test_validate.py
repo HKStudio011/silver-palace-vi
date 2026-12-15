@@ -65,6 +65,15 @@ def test_validate_reports_token_newline_and_status_issues(tmp_path):
     assert [issue.code for issue in issues] == ["unexpected-translation"]
 
 
+def test_validate_rejects_orphaned_entry_whose_matching_source_exists(tmp_path):
+    source_root, work_root = setup_work(tmp_path)
+    update_work(work_root, status="orphaned")
+
+    issues = validate_work(source_root, work_root)
+
+    assert [issue.code for issue in issues] == ["unexpected-orphan"]
+
+
 @pytest.mark.parametrize(
     "scenario, expected_code",
     [

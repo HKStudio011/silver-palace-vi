@@ -121,7 +121,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
             return 0 if report.status == "PASS" else 1
-    except (FileNotFoundError, ValueError) as error:
+    except (OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     parser.error("Unknown command")
