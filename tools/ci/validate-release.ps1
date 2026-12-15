@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$work = (Resolve-Path (Join-Path $repo 'Work')).Path
+$work = (Resolve-Path (Join-Path $repo 'work')).Path
 $manifestPath = Join-Path $work 'manifest.json'
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 
