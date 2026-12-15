@@ -9,7 +9,7 @@ Xây workspace dịch Silver Palace Global và công cụ khảo sát/trích xu�
 - Game root hiện tại: `E:\Games\SilverPalaceLauncherGlobal\Silver Palace`.
 - Chỉ đọc game. Không tạo, sửa, di chuyển, xóa hoặc ghi đè bất kỳ tệp nào trong game root; không chạy game hoặc ACE.
 - Không bypass ACE, integrity/signature, login hoặc network; không nạp/tìm/trích AES key và không tự tải codec hay dependency trong lúc inventory/extract.
-- Không commit/push nội dung trong `source/`, `artifacts/`, `.cache/`, cấu hình `*.local.json`, PAK/IoStore, `.locres`, `.usmap`, AES key, tài nguyên game hoặc nguyên văn game.
+- Không commit/push nội dung trong `source/`, `artifacts/`, `.cache/`, cấu hình `*.local.json`, PAK/IoStore, `.locres`, `.usmap`, AES key, tài nguyên game hoặc nguyên văn game. Ngoại lệ: chỉ hai PAK release đã duyệt `Work/pakchunk99999-ViMod-WindowsClient_99_P.pak` và `Work/pakchunk100002-ViUpdate-WindowsClient_102_P.pak`; không mở rộng ngoại lệ cho artifact khác.
 - Không tạo test fixture từ nội dung game. Test dùng dữ liệu tổng hợp do dự án tự viết và chạy được khi game/`source/` không tồn tại.
 - `work/` chỉ chứa ID, vị trí, source hash, bản dịch tiếng Việt, trạng thái và ghi chú; không thêm trường nguyên văn nguồn.
 - `pending` được phép hiển thị text nguồn để dịch nhưng không ghi text nguồn vào `work/`.

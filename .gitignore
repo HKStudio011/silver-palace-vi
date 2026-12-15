@@ -18,6 +18,10 @@ aes.txt
 *.locres
 *.locmeta
 
+# Approved release packages only
+!Work/pakchunk99999-ViMod-WindowsClient_99_P.pak
+!Work/pakchunk100002-ViUpdate-WindowsClient_102_P.pak
+
 # .NET builds and IDE state
 **/bin/
 **/obj/

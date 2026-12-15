@@ -18,7 +18,7 @@ if ($Version -notmatch '^SP_V[0-9]{6}_By_AI$') {
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 if (-not $WorkDir) { $WorkDir = Join-Path $repo 'Work' }
 $work = (Resolve-Path $WorkDir).Path
-$files = @(Get-ChildItem -Recurse -File $work | Sort-Object FullName)
+$files = @(Get-ChildItem -Recurse -File $work | Where-Object Name -ne '.gitkeep' | Sort-Object FullName)
 if ($files.Count -eq 0) { throw "No files found in $work" }
 
 $outDir = Split-Path -Parent $OutFile

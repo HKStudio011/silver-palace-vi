@@ -1,0 +1,90 @@
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (SP_Vddmmyy_By_AI); blank uses current UTC date"
+        required: false
+        type: string
+  push:
+    tags:
+      - "SP_V*_By_AI"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Package and publish release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Determine release version
+        id: version
+        shell: pwsh
+        env:
+          VERSION_INPUT: ${{ github.event.inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          $version = $env:VERSION_INPUT
+          if (-not $version) {
+            if ($env:REF_TYPE -eq 'tag') {
+              $version = $env:REF_NAME
+            } else {
+              $version = 'SP_V' + [DateTime]::UtcNow.ToString('ddMMyy') + '_By_AI'
+            }
+          }
+          if ($version -notmatch '^SP_V[0-9]{6}_By_AI$') {
+            throw "Invalid release version '$version'. Expected SP_Vddmmyy_By_AI."
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Validate release data
+        shell: pwsh
+        run: tools/ci/validate-release.ps1
+
+      - name: Test release packager
+        shell: pwsh
+        run: tools/ci/package-release.test.ps1
+
+      - name: Package release ZIP
+        id: package
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          & tools/ci/package-release.ps1 -Version $env:RELEASE_VERSION -OutFile "$env:RUNNER_TEMP/$env:RELEASE_VERSION.zip"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [IO.Compression.ZipFile]::OpenRead("$env:RUNNER_TEMP/$env:RELEASE_VERSION.zip")
+          try {
+            "count=$($archive.Entries.Count)" >> $env:GITHUB_OUTPUT
+          } finally {
+            $archive.Dispose()
+          }
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.version }}
+          name: Silver Palace Tiếng Việt — ${{ steps.version.outputs.version }}
+          body: |
+            ## Silver Palace Tiếng Việt
+
+            ### Cách cài đặt
+
+            1. Tải và giải nén ZIP.
+            2. Chép hai file `.pak` vào `SilverPalace/Content/Paks/`.
+            3. Mở game và đặt **Text Language = English**.
+
+            ### Cách gỡ cài đặt
+
+            Xóa hai file `.pak` vừa chép vào thư mục trên.
+          files: ${{ runner.temp }}/${{ steps.version.outputs.version }}.zip

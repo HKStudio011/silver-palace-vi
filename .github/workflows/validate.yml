@@ -1,0 +1,25 @@
+name: validate
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate release data
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate release data
+        shell: pwsh
+        run: tools/ci/validate-release.ps1
+
+      - name: Test release packager
+        shell: pwsh
+        run: tools/ci/package-release.test.ps1
