@@ -21,8 +21,6 @@ Xây workspace dịch Silver Palace Global và công cụ khảo sát/trích xu�
 ## Cấu trúc
 
 - `src/silver_palace_vi/`: Python CLI và workflow dịch.
-- `tools/unreal/`: adapter .NET read-only và test tổng hợp.
-- `third_party/CUE4Parse/`: source dependency được ghim commit.
 - `source/`: decoded/raw text và manifest cục bộ, bị Git ignore.
 - `artifacts/`: inventory/extraction report và log cục bộ, bị Git ignore.
 - `work/text/`: mục dịch JSON được Git track.
@@ -46,7 +44,7 @@ Không tự chuyển `approved`; không xóa `orphaned` để làm số liệu �
 
 - Python ≥3.11,<3.14, `uv`, pytest; adapter target `net10.0`.
 - Viết test trước implementation, xem test fail đúng lý do rồi mới sửa code.
-- Chạy `uv run pytest -v` sau thay đổi Python và `dotnet test tools/unreal/SilverPalaceVi.Unreal.Tests --nologo` sau thay đổi adapter.
+- Chạy `uv run pytest -v` sau thay đổi Python và `pwsh tools/ci/validate-release.ps1` sau thay đổi payload release.
 - Giữ stdout/stderr UTF-8; không dùng ASCII escapes để né lỗi code page Windows.
 - Không mở rộng sang StringTable/DataTable, repack, runtime hook hoặc machine translation nếu chưa có thiết kế/phê duyệt riêng.
 - Không tuyên bố full coverage, client compatibility hoặc account safety khi report không chứng minh.

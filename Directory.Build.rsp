@@ -1,2 +1,0 @@
-# Keep command-line builds from compiling or staging CUE4Parse native codecs.
--p:CUE4PARSE_SKIP_NATIVE=true
