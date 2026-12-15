@@ -1,0 +1,20 @@
+{
+  "version": "SP_V161226_By_AI",
+  "base_translation": "1.0.1.5-vi.4",
+  "hot_update": "1.0.1.6",
+  "custom_text_ids": 286,
+  "unsourced_items": 62,
+  "unsourced_text_ids": 134,
+  "pak_files": [
+    {
+      "path": "pakchunk100002-ViUpdate-WindowsClient_102_P.pak",
+      "bytes": 3051968,
+      "sha256": "228ccad073efffea5ddd06fbc65ee84a3470a3e62277f9864359d9116de35d57"
+    },
+    {
+      "path": "pakchunk99999-ViMod-WindowsClient_99_P.pak",
+      "bytes": 6972492,
+      "sha256": "98bbd63cd2ed50c1ad0cc67b03ce91b00899119679ee49b8a1a8f2b660dc3777"
+    }
+  ]
+}
