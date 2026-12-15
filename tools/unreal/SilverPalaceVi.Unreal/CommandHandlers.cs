@@ -78,6 +78,7 @@ public static class CommandHandlers
         foreach (var archive in session.Archives.Where(archive => !archive.Mounted))
             errors.Add($"Archive {archive.Name} could not be mounted; no key was submitted.");
 
+        RemovePriorDecodedOutputs(output, errors);
         var reservedOutputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var parsedResources = 0;
         var entryCount = 0;
@@ -174,6 +175,41 @@ public static class CommandHandlers
 
     public static void WriteExtraction(ExtractionReport report, string output) => WriteJson(report, output);
 
+    private static void RemovePriorDecodedOutputs(string output, List<string> errors)
+    {
+        if (!Directory.Exists(output)) return;
+        string[] candidates;
+        try
+        {
+            candidates = Directory.GetFiles(output, "*.locres.json", SearchOption.AllDirectories);
+        }
+        catch (Exception error)
+        {
+            errors.Add($"Prior decoded outputs could not be enumerated: {error.Message}");
+            return;
+        }
+
+        foreach (var candidate in candidates)
+        {
+            try
+            {
+                if (Program.IsLink(candidate))
+                {
+                    File.Delete(candidate);
+                    continue;
+                }
+                var resolved = Program.ResolveExistingLinks(candidate);
+                if (!Program.IsInside(output, resolved))
+                    throw new ArgumentException("Prior decoded output resolves outside the approved source root.");
+                File.Delete(resolved);
+            }
+            catch (Exception error)
+            {
+                errors.Add($"Prior decoded output {candidate} could not be removed: {error.Message}");
+            }
+        }
+    }
+
     private static string ResolveDecodedTarget(string output, ResourceDescriptor resource)
     {
         ValidateContainer(resource.Container);
@@ -212,7 +248,9 @@ public static class CommandHandlers
         var segments = path.Split('/');
         var localization = Array.FindLastIndex(
             segments, segment => segment.Equals("Localization", StringComparison.OrdinalIgnoreCase));
-        return localization >= 0 && segments.Length - localization >= 4 ? segments[^2] : "unknown";
+        return localization >= 0 && segments.Length - localization >= 4
+            ? segments[localization + 2]
+            : "unknown";
     }
 
     private static void WriteJson<T>(T value, string output)

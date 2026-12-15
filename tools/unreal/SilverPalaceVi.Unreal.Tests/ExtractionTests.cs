@@ -1,6 +1,11 @@
 namespace SilverPalaceVi.Unreal.Tests;
 
+using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
+using CUE4Parse.UE4.Localization;
+using CUE4Parse.UE4.Readers;
+using CUE4Parse.UE4.Versions;
 using SilverPalaceVi.Unreal;
 using Xunit;
 
@@ -16,6 +21,49 @@ public sealed class ExtractionTests
 
     private static JsonElement ReadJson(string path) =>
         JsonDocument.Parse(File.ReadAllText(path)).RootElement.Clone();
+
+    private static void WriteFString(BinaryWriter writer, string value)
+    {
+        if (value.Any(character => character > 127))
+        {
+            writer.Write(-(value.Length + 1));
+            writer.Write(Encoding.Unicode.GetBytes(value));
+            writer.Write((ushort)0);
+            return;
+        }
+        writer.Write(value.Length + 1);
+        writer.Write(Encoding.ASCII.GetBytes(value));
+        writer.Write((byte)0);
+    }
+
+    private static JsonElement RunSync(string sourceRoot, string workRoot)
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "pyproject.toml")))
+            directory = directory.Parent;
+        if (directory is null) throw new DirectoryNotFoundException("Repository root not found.");
+
+        var start = new ProcessStartInfo("uv")
+        {
+            WorkingDirectory = directory.FullName,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        start.ArgumentList.Add("run");
+        start.ArgumentList.Add("silver-palace-vi");
+        start.ArgumentList.Add("sync");
+        start.ArgumentList.Add("--source-root");
+        start.ArgumentList.Add(sourceRoot);
+        start.ArgumentList.Add("--work-root");
+        start.ArgumentList.Add(workRoot);
+        using var process = Process.Start(start)!;
+        var stdout = process.StandardOutput.ReadToEnd();
+        var stderr = process.StandardError.ReadToEnd();
+        Assert.True(process.WaitForExit(60_000), "Synthetic sync timed out.");
+        Assert.True(process.ExitCode == 0, $"Synthetic sync failed: {stderr}");
+        return JsonDocument.Parse(stdout).RootElement.Clone();
+    }
 
     [Fact]
     public void Extract_PreservesSamePathFromDifferentContainers()
@@ -97,6 +145,64 @@ public sealed class ExtractionTests
     }
 
     [Fact]
+    public void CueParser_DecodesProjectAuthoredSyntheticLocresBinary()
+    {
+        const string expectedNamespace = "synthetic.ui";
+        const string expectedKey = "greeting";
+        const string expectedText = "Xin chào, \"{Player}\"";
+        using var stream = new MemoryStream();
+        using (var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true))
+        {
+            // Legacy locres: namespace count, namespace, key count, key, source hash, localized text.
+            writer.Write(1u);
+            WriteFString(writer, expectedNamespace);
+            writer.Write(1u);
+            WriteFString(writer, expectedKey);
+            writer.Write(0u);
+            WriteFString(writer, expectedText);
+        }
+
+        using var archive = new FByteArchive(
+            "project-authored-synthetic.locres",
+            stream.ToArray(),
+            new VersionContainer(EGame.GAME_SilverPalace));
+        var locres = new FTextLocalizationResource(archive);
+
+        var namespaceEntry = Assert.Single(locres.Entries);
+        Assert.Equal(expectedNamespace, namespaceEntry.Key.Str);
+        var entry = Assert.Single(namespaceEntry.Value);
+        Assert.Equal(expectedKey, entry.Key.Str);
+        Assert.Equal(expectedText, entry.Value.LocalizedString);
+        Assert.Equal(archive.Length, archive.Position);
+    }
+
+    [Theory]
+    [InlineData("SilverPalace/Content/Localization/Game/en/Sub/Game.locres", "en")]
+    [InlineData("SilverPalace/Content/Game/en/Game.locres", "unknown")]
+    [InlineData("SilverPalace/Content/Localization/Game.locres", "unknown")]
+    [InlineData("SilverPalace/Content/Localization/Game/Game.locres", "unknown")]
+    public void Extract_UsesCultureOnlyFromLocalizationTargetLayout(string path, string expectedCulture)
+    {
+        var resource = Resource("culture.pak", path);
+        using var session = new FakeArchiveSession(
+            [new ArchiveDescriptor("culture.pak", true, false)],
+            [resource],
+            readLocres: _ => [new LocresEntry("ui", "key", "Synthetic text")]);
+        var output = TestDirectory();
+
+        try
+        {
+            Assert.Equal("PASS", CommandHandlers.ExtractLocres(session, output).Status);
+            var document = ReadJson(Path.Combine(output, "culture.pak", path + ".json"));
+            Assert.Equal(expectedCulture, document.GetProperty("culture").GetString());
+        }
+        finally
+        {
+            if (Directory.Exists(output)) Directory.Delete(output, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Extract_ReportsResourceError()
     {
         var good = Resource("good.pak");
@@ -138,6 +244,40 @@ public sealed class ExtractionTests
         {
             if (Directory.Exists(partialOutput)) Directory.Delete(partialOutput, recursive: true);
             if (Directory.Exists(blockedOutput)) Directory.Delete(blockedOutput, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Extract_RemovesStaleResourcesBeforeSync()
+    {
+        var first = Resource("sample.pak", "SilverPalace/Content/Localization/Game/en/A.locres");
+        var second = Resource("sample.pak", "SilverPalace/Content/Localization/Game/en/B.locres");
+        var archives = new[] { new ArchiveDescriptor("sample.pak", true, false) };
+        IEnumerable<LocresEntry> Read(ResourceDescriptor resource) =>
+            [new LocresEntry("ui", "key", $"Synthetic {Path.GetFileNameWithoutExtension(resource.Path)}")];
+        var root = TestDirectory();
+        var output = Path.Combine(root, "source", "decoded");
+        var work = Path.Combine(root, "work", "text");
+        var secondDecoded = Path.Combine(output, "sample.pak", second.Path + ".json");
+        var secondWork = Path.Combine(work, "decoded", "sample.pak", second.Path + ".json");
+
+        try
+        {
+            using (var session = new FakeArchiveSession(archives, [first, second], readLocres: Read))
+                Assert.Equal("PASS", CommandHandlers.ExtractLocres(session, output).Status);
+            Assert.Equal(2, RunSync(Path.Combine(root, "source"), work).GetProperty("added").GetInt32());
+
+            using (var session = new FakeArchiveSession(archives, [first], readLocres: Read))
+                Assert.Equal("PASS", CommandHandlers.ExtractLocres(session, output).Status);
+            var sync = RunSync(Path.Combine(root, "source"), work);
+
+            Assert.Equal(1, sync.GetProperty("orphaned").GetInt32());
+            Assert.False(File.Exists(secondDecoded));
+            Assert.Equal("orphaned", ReadJson(secondWork).GetProperty("entries")[0].GetProperty("status").GetString());
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
     }
 
@@ -263,6 +403,64 @@ public sealed class ExtractionTests
 
             Assert.Equal(2, exit);
             Assert.False(File.Exists(Path.Combine(root, "report.json")));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Program_RejectsInventoryReportOverlapWithoutModifyingInventory()
+    {
+        var root = TestDirectory();
+        var game = Path.Combine(root, "game");
+        var inventory = Path.Combine(root, "inventory.json");
+        const string content = "{\"schema_version\":1,\"engine_profile\":\"GAME_SilverPalace\",\"packages\":[],\"resources\":[]}";
+        Directory.CreateDirectory(game);
+        File.WriteAllText(inventory, content);
+
+        try
+        {
+            var exit = Program.Main([
+                "extract-locres", "--game-root", game, "--inventory", inventory,
+                "--output", Path.Combine(root, "decoded"), "--report", inventory,
+            ]);
+
+            Assert.Equal(2, exit);
+            Assert.Equal(content, File.ReadAllText(inventory));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Program_RejectsInventoryOrReportBeneathDecodedOutput(bool inventoryInside)
+    {
+        var root = TestDirectory();
+        var game = Path.Combine(root, "game");
+        var output = Path.Combine(root, "decoded");
+        var inventory = inventoryInside ? Path.Combine(output, "inventory.json") : Path.Combine(root, "inventory.json");
+        var report = inventoryInside ? Path.Combine(root, "report.json") : Path.Combine(output, "report.json");
+        const string content = "{\"schema_version\":1,\"engine_profile\":\"GAME_SilverPalace\",\"packages\":[],\"resources\":[]}";
+        Directory.CreateDirectory(game);
+        Directory.CreateDirectory(Path.GetDirectoryName(inventory)!);
+        File.WriteAllText(inventory, content);
+
+        try
+        {
+            var exit = Program.Main([
+                "extract-locres", "--game-root", game, "--inventory", inventory,
+                "--output", output, "--report", report,
+            ]);
+
+            Assert.Equal(2, exit);
+            Assert.Equal(content, File.ReadAllText(inventory));
+            Assert.False(File.Exists(report));
         }
         finally
         {

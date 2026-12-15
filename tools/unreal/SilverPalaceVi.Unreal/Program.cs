@@ -76,8 +76,10 @@ public static class Program
             if (File.Exists(output))
                 throw new ArgumentException("Decoded output must be a directory.");
             reportPath = ResolveOutput(args[8], gameRoot);
-            if (output.Equals(reportPath, StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException("Decoded output and report paths must differ.");
+            if (inventory.Equals(reportPath, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Inventory and extraction report paths must differ.");
+            if (PathsOverlap(output, inventory) || PathsOverlap(output, reportPath))
+                throw new ArgumentException("Inventory and report paths must be outside the decoded output tree.");
         }
         catch (Exception error) when (IsInputError(error))
         {
@@ -181,6 +183,9 @@ public static class Program
         }
         return resolved;
     }
+
+    private static bool PathsOverlap(string first, string second) =>
+        IsInside(first, second) || IsInside(second, first);
 
     internal static bool IsInside(string gameRoot, string output)
     {

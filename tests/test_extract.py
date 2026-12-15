@@ -143,6 +143,25 @@ def test_extraction_rejects_outputs_outside_approved_workspace_roots(
         run_extraction(game_root, inventory_path, source_root, artifact_root, adapter)
 
 
+def test_extraction_rejects_inventory_report_overlap_before_unlink_or_launch(
+    tmp_path, monkeypatch
+):
+    game_root, source_root, artifact_root, adapter, inventory_path = make_workspace(
+        tmp_path, monkeypatch
+    )
+    artifact_root = inventory_path.parent
+    original = inventory_path.read_bytes()
+
+    def unexpected_launch(*args, **kwargs):
+        raise AssertionError("adapter launched with inventory/report overlap")
+
+    monkeypatch.setattr(subprocess, "run", unexpected_launch)
+
+    with pytest.raises(ValueError, match="must differ"):
+        run_extraction(game_root, inventory_path, source_root, artifact_root, adapter)
+    assert inventory_path.read_bytes() == original
+
+
 def test_extraction_invokes_only_extract_locres_and_writes_report(tmp_path, monkeypatch):
     game_root, source_root, artifact_root, adapter, inventory_path = make_workspace(
         tmp_path, monkeypatch

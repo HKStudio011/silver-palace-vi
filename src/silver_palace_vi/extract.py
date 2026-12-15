@@ -160,6 +160,14 @@ def run_extraction(
     adapter_exe = resolve_adapter(Path(adapter_exe))
     artifact_root.mkdir(parents=True, exist_ok=True)
     report_path = artifact_root / "report.json"
+    decoded_root = (source_root / "decoded").resolve()
+    if report_path == inventory_path:
+        raise ValueError("Inventory and extraction report paths must differ")
+    if any(
+        decoded_root.is_relative_to(path) or path.is_relative_to(decoded_root)
+        for path in (inventory_path, report_path)
+    ):
+        raise ValueError("Inventory and report paths must be outside the decoded output tree")
 
     if inventory["status"] == "BLOCKED":
         data = _blocked_report(["Inventory is BLOCKED; extraction was not started."])
